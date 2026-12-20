@@ -32,6 +32,16 @@ const lockMinutes = (span: string) => {
   return String(hours * 60 + minutes)
 }
 
+/** A WinDetected alert's data (FR-19). */
+const detected = (message: { data: unknown }) =>
+  message.data as {
+    participantId: string
+    name: string
+    winConditionId: string
+    matches: number
+    completed?: string[] | null
+  }
+
 /**
  * The host console (docs/06, the design reference). In the lobby: how to join (QR, code, join note) beside
  * the next-round card and the players. During a round on a laptop, everything on one screen: the calling
@@ -60,6 +70,16 @@ export function HostConsole() {
   useEffect(() => {
     if (gone || ended) seats.forget(code)
   }, [gone, ended, code])
+  // A player who pressed Bingo has one alert, their claim, which already shows what detection found
+  // (FR-19, FR-37a): their detection goes for good, so it doesn't come back once the claim is settled.
+  const { messages, dismissMessage } = game
+  const claimants = game.snapshot?.host?.pendingClaims.map((claim) => claim.participantId)
+  useEffect(() => {
+    for (const m of messages) {
+      if (m.type === 'WinDetected' && claimants?.includes(detected(m).participantId))
+        dismissMessage(m.at)
+    }
+  }, [messages, claimants, dismissMessage])
   // Dead ends (not hosting, ended, still loading) show no ads (ADR 0012).
   useNoAds(!token || gone || ended || !game.snapshot)
 
@@ -98,16 +118,8 @@ export function HostConsole() {
   const wins = new Map((view.leaderboard ?? []).map((e) => [e.participantId, e.wins]))
   const detections = game.messages
     .filter((m) => m.type === 'WinDetected')
-    .map((m) => ({
-      at: m.at,
-      data: m.data as {
-        participantId: string
-        name: string
-        winConditionId: string
-        matches: number
-        completed?: string[] | null
-      },
-    }))
+    .map((m) => ({ at: m.at, data: detected(m) }))
+    .filter((d) => !claimants?.includes(d.data.participantId))
   const passwordAlerts = game.messages.filter((m) => m.type === 'WrongPasswordsAlert')
   const departures = game.messages.filter((m) => m.type === 'ParticipantLeft')
   const bingoCount = claims.length + detections.length
@@ -244,6 +256,7 @@ export function HostConsole() {
         <div
           key={note.at}
           role="status"
+          {...game.holdProps(note.at)}
           className="flex items-center justify-between gap-3 rounded-2xl bg-notice p-3 text-notice-ink"
         >
           <p>{(note.data as { name: string }).name} left the game</p>

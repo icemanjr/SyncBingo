@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { seats } from '../../storage/sessions'
 import { aCall, aPlayerSnapshot } from '../../test/fixtures'
 import { fakeApi } from '../../test/fakeApi'
 import { JoinPage } from './JoinPage'
+import { PassingNoticeMs } from '../game/useGame'
 import { PlayScreen } from './PlayScreen'
 
 /** The connection the play screen opened, so a test can deliver events as the server would. */
@@ -321,6 +322,82 @@ describe('the play screen', () => {
 
     expect(screen.getByText('Ben had a Bingo!')).toBeInTheDocument()
     expect(screen.getByText('🎉 You have Bingo!')).toBeInTheDocument()
+  })
+
+  it('lets a win notice go on its own after a while, so notices do not pile up', async () => {
+    fakeApi({ [snapshotPath]: { body: aPlayerSnapshot({ state: 'Manual', round: 1 }) } })
+    renderAt(`/play/${code}`)
+    await screen.findByRole('grid', { name: 'Your card' })
+    vi.useFakeTimers()
+
+    try {
+      act(() => {
+        connection?.onEvent({
+          type: 'WinAwarded',
+          seq: 1,
+          data: { name: 'Ben', winCondition: 'normal', wins: 1 },
+        })
+      })
+      expect(screen.getByText('Ben had a Bingo!')).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(PassingNoticeMs - 1000)
+      })
+      expect(screen.getByText('Ben had a Bingo!')).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.queryByText('Ben had a Bingo!')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds a win notice while it is hovered or focused, then lets it go with the time it had left', async () => {
+    fakeApi({ [snapshotPath]: { body: aPlayerSnapshot({ state: 'Manual', round: 1 }) } })
+    renderAt(`/play/${code}`)
+    await screen.findByRole('grid', { name: 'Your card' })
+    vi.useFakeTimers()
+
+    try {
+      act(() => {
+        connection?.onEvent({
+          type: 'WinAwarded',
+          seq: 1,
+          data: { name: 'Ben', winCondition: 'normal', wins: 1 },
+        })
+      })
+      const notice = screen.getByText('Ben had a Bingo!').closest('[role="status"]')
+      if (!(notice instanceof HTMLElement)) throw new Error('no notice')
+      const ok = within(notice).getByRole('button', { name: 'OK' })
+
+      act(() => {
+        vi.advanceTimersByTime(PassingNoticeMs - 2000)
+      })
+      fireEvent.mouseEnter(notice)
+      act(() => {
+        ok.focus()
+      })
+      fireEvent.mouseLeave(notice) // focus still holds it
+      act(() => {
+        vi.advanceTimersByTime(PassingNoticeMs * 2)
+      })
+      expect(screen.getByText('Ben had a Bingo!')).toBeInTheDocument()
+
+      act(() => {
+        ok.blur()
+      })
+      act(() => {
+        vi.advanceTimersByTime(1900)
+      })
+      expect(screen.getByText('Ben had a Bingo!')).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(screen.queryByText('Ben had a Bingo!')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('tells a removed player, and forgets the game on this device', async () => {

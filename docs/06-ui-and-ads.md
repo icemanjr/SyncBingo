@@ -210,7 +210,7 @@ Clients count down locally to the server's `endsAt`, so there is no message per 
 
 ### Claim alerts on the host console
 
-Every Bingo press appears as an alert with the player's name, the time, the lines completed and the wins still **awardable** (FR-37a, FR-43). Its buttons follow *Multiple wins*:
+Every Bingo press appears as an alert with the player's name, the time, the lines completed and the wins still **awardable** (FR-37a, FR-43). A detection (FR-19) for a player who has pressed Bingo is folded into their claim and does not come back once the claim is settled; a detection nobody claims clears when the next ball is called. Its buttons follow *Multiple wins*:
 
 | Situation | Buttons |
 |-----------|---------|

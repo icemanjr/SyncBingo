@@ -1,16 +1,22 @@
 import type { Schemas } from '../../api/client'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GameConnectionOptions } from '../../realtime/gameConnection'
 import { seats } from '../../storage/sessions'
 import { aCall, aHostSnapshot } from '../../test/fixtures'
 import { fakeApi } from '../../test/fakeApi'
 import { CreateGamePage } from './CreateGamePage'
 import { HostConsole } from './HostConsole'
 
+/** The connection the console opened, so a test can deliver events as the server would. */
+let connection: GameConnectionOptions | undefined
 vi.mock('../../realtime/gameConnection', () => ({
-  connectGame: vi.fn(() => Promise.resolve({ stop: () => Promise.resolve() })),
+  connectGame: vi.fn((options: GameConnectionOptions) => {
+    connection = options
+    return Promise.resolve({ stop: () => Promise.resolve() })
+  }),
 }))
 
 const code = '9ve4shp3k7mwa2qx'
@@ -30,6 +36,7 @@ describe('creating a game', () => {
   afterEach(() => {
     localStorage.clear()
     vi.unstubAllGlobals()
+    connection = undefined
   })
 
   it('creates the game, keeps the host token and opens the console', async () => {
@@ -345,6 +352,72 @@ describe('the host console', () => {
     renderConsole()
 
     expect(await screen.findByRole('tab', { name: 'Bingo!, 1 waiting' })).toBeInTheDocument()
+  })
+
+  const detection = (seq: number) => ({
+    type: 'WinDetected',
+    seq,
+    data: {
+      participantId: 'p1',
+      name: 'Ava',
+      winConditionId: 'normal',
+      matches: 1,
+      completed: ['rows'],
+    },
+  })
+
+  it('merges a detection into the claim when the player presses Bingo, for good', async () => {
+    let claims = [] as ReturnType<typeof aClaim>[]
+    fakeApi({
+      [snapshotPath]: () => ({
+        body: aHostSnapshot({ state: 'Manual', round: 1 }, { pendingClaims: claims }),
+      }),
+    })
+    renderConsole()
+    await waitFor(() => {
+      expect(connection).toBeDefined()
+    })
+
+    act(() => {
+      connection?.onEvent(detection(1))
+    })
+    expect(await screen.findByText(/Detected: Ava has Rows/)).toBeInTheDocument()
+
+    claims = [aClaim({ matches: 1, awardable: 1, completed: ['rows'] })]
+    act(() => {
+      connection?.onEvent({ type: 'WinClaimed', seq: 2, data: {} })
+    })
+    expect(await screen.findByText(/Ava pressed Bingo/)).toHaveTextContent('✓ 1 line: Rows')
+    expect(screen.queryByText(/Detected: Ava/)).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Bingo!, 1 waiting' })).toBeInTheDocument()
+
+    // Once the claim is settled, the detection does not come back.
+    claims = []
+    act(() => {
+      connection?.onEvent({ type: 'ClaimDismissed', seq: 3, data: { claimId: 5 } })
+    })
+    await waitFor(() => {
+      expect(screen.queryByText(/Ava pressed Bingo/)).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText(/Detected: Ava/)).not.toBeInTheDocument()
+  })
+
+  it('clears a detection nobody claimed when the next ball is called', async () => {
+    fakeApi({ [snapshotPath]: { body: aHostSnapshot({ state: 'Manual', round: 1 }) } })
+    renderConsole()
+    await waitFor(() => {
+      expect(connection).toBeDefined()
+    })
+
+    act(() => {
+      connection?.onEvent(detection(1))
+    })
+    expect(await screen.findByText(/Detected: Ava has Rows/)).toBeInTheDocument()
+
+    act(() => {
+      connection?.onEvent({ type: 'BallCalled', seq: 2, data: { call: aCall(9) } })
+    })
+    expect(screen.queryByText(/Detected: Ava/)).not.toBeInTheDocument()
   })
 
   it("adds a password note from the lobby's join panel", async () => {

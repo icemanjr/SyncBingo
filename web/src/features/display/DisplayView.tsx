@@ -162,6 +162,7 @@ export function DisplayView() {
           <p
             key={latestWin.at}
             role="status"
+            {...game.holdProps(latestWin.at)}
             className={`rounded-3xl bg-accent px-6 py-5 text-center font-display text-5xl font-extrabold text-accent-ink ${view.settings.winHighlight ? 'ring-8 ring-ball/60' : ''}`}
           >
             {winMessage(

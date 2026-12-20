@@ -214,6 +214,7 @@ export function PlayScreen() {
           <div
             key={message.at}
             role="status"
+            {...game.holdProps(message.at)}
             className={`flex items-center justify-between gap-2 rounded-2xl p-3 pl-4 font-semibold ${mine ? 'bg-accent font-display text-lg text-accent-ink' : 'border-2 border-notice-line bg-notice text-notice-ink'}`}
           >
             <span>

@@ -43,13 +43,15 @@ test('the host calls balls, a player marks one, and a real Bingo is claimed, awa
   }
 
   const [winnerPage, otherPage, other] = winner === 'Ava' ? [ava, ben, 'Ben'] : [ben, ava, 'Ava']
+  // Win detection (on by default) tells the host first; the claim is what gets awarded.
+  await expect(host.getByText(new RegExp(`Detected: ${winner} has`))).toBeVisible()
   await winnerPage.getByRole('button', { name: 'BINGO!' }).click()
   await expect(winnerPage.getByText('Sent to the host!')).toBeVisible()
 
-  // Win detection (on by default) has already told the host; the claim is what gets awarded.
-  await expect(host.getByText(new RegExp(`Detected: ${winner} has`))).toBeVisible()
+  // Once the player presses Bingo, the detection merges into their claim: one alert, not two.
   const claim = host.getByRole('listitem').filter({ hasText: `${winner} pressed Bingo` })
   await expect(claim).toContainText(/✓ \d+ lines?/)
+  await expect(host.getByText(new RegExp(`Detected: ${winner} has`))).toBeHidden()
   await claim.getByRole('button', { name: 'Award', exact: true }).click()
 
   await expect(winnerPage.getByText('🎉 You have Bingo!')).toBeVisible()
